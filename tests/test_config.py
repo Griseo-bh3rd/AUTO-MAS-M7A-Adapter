@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from m7a_adapter.config import M7AConfig, M7AUserConfig
 
 

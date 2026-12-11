@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from auto_mas_core import UiVisibility
+
 from m7a_adapter import PLUGIN
 
 
@@ -162,6 +163,7 @@ def test_every_ui_group_has_a_title_key() -> None:
     """插件前端会渲染的分组都要有标题键，否则界面直接显示英文分组名。"""
 
     from auto_mas_core import Config
+
     from m7a_adapter.config import M7AConfig, M7AUserConfig
 
     M7AConfig.related_config = {

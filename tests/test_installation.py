@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+
 from m7a_adapter.installation import paths, spec
 from m7a_adapter.installation.apply import (
     M7AUpdateApplyError,

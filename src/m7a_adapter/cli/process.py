@@ -127,7 +127,7 @@ async def _cancel_cleanup(
     stop_task = asyncio.ensure_future(request_stop_once())
     try:
         await asyncio.wait_for(asyncio.shield(stop_task), timeout=stop_budget)
-    except (TimeoutError, asyncio.TimeoutError):
+    except TimeoutError:
         logger.warning("取消时等待三月七停止指令超时，直接终止进程树")
     except asyncio.CancelledError:
         pass
@@ -263,7 +263,7 @@ async def run_raw(
         drain = asyncio.gather(*read_tasks, return_exceptions=True)
         try:
             await asyncio.wait_for(drain, timeout=_DRAIN_GRACE_SECONDS)
-        except (TimeoutError, asyncio.TimeoutError):
+        except TimeoutError:
             # wait_for 已取消 gather 及其两个读流；显式取消并回收后关闭管道。
             output_complete = False
             for task in read_tasks:

@@ -10,17 +10,17 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from app.config import ConfigCollection, config_manager
+from app.models.config import PlanEntry, QueueConfig, ScriptEntry
 from auto_mas_core import TaskMode
 from auto_mas_core.host.core import Config
+
 from m7a_adapter.cli.probe import UpstreamStatus
 from m7a_adapter.cli.runner import RunResult
 from m7a_adapter.config.script import M7AConfig
 from m7a_adapter.config.user import M7AUserConfig
 from m7a_adapter.tasks.expander import M7AExpander
 from m7a_adapter.tasks.worker import M7AWorker
-
-from app.config import ConfigCollection, config_manager
-from app.models.config import PlanEntry, QueueConfig, ScriptEntry
 
 
 @pytest.fixture(autouse=True)

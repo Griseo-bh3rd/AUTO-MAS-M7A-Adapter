@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+
 from m7a_adapter import api
 from m7a_adapter.cli.probe import AccountItem, OptionItem, UpstreamStatus
 

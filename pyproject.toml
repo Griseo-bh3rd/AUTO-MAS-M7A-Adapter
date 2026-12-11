@@ -37,3 +37,18 @@ m7a_adapter = [
   "ui/*.js",
   "ui/*.css",
 ]
+
+# 自带 lint 配置：仓库不配置时 ruff 会向上找父目录，本地在宿主工作区内运行时
+# 会静默继承宿主规则，与 CI（独立检出、无父级配置）结果不一致。
+[tool.ruff]
+target-version = "py312"
+src = ["src"]
+line-length = 88
+
+[tool.ruff.lint]
+# 与官方插件模板对齐（E/F/I/UP/B）；E501 交给 formatter 折行与人工判断。
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from m7a_adapter.cli import probe
 from m7a_adapter.cli.errors import M7ACliError
 

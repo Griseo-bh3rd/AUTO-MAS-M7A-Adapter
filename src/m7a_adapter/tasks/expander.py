@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from auto_mas_core import ScriptSkip, UserExpander
@@ -133,7 +133,7 @@ class M7AExpander(UserExpander[M7AConfig]):
             # 后台写入权还没收敛：不能当成「更新失败照常跑」，安装目录状态未知。
             logger.opt(exception=True).warning("三月七自动更新：下载器状态无法确认")
             raise RuntimeError("三月七更新状态无法确认，不能开始任务") from None
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("三月七自动更新超时，按现有版本继续")
             return
         except Exception as error:  # noqa: BLE001 - 更新失败不阻止本次运行
@@ -172,7 +172,7 @@ class M7AExpander(UserExpander[M7AConfig]):
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return datetime.now(UTC).astimezone().isoformat(timespec="seconds")
 
 
 __all__ = ["M7AExpander", "now_iso"]

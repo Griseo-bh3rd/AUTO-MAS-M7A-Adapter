@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from auto_mas_core import PluginError
+
 from m7a_adapter import actions
 
 
@@ -177,13 +178,13 @@ async def test_trigger_result_surfaces_action_error_message(
 ):
     """经宿主触发器通道执行时，失败原因必须是可读文本，而不是只有类名。"""
 
-    from m7a_adapter.config import M7AConfig, M7AUserConfig
-
     from app.config import ConfigCollection, config_manager
     from app.core import Config
     from app.core.background_tasks import BackgroundTaskRegistry
     from app.models.config import GameEntry, ScriptEntry
     from app.models.config.plugin_emulator import EmulatorEntry
+
+    from m7a_adapter.config import M7AConfig, M7AUserConfig
 
     monkeypatch.setattr(config_manager, "_collections", {})
     games = ConfigCollection[GameEntry].build([EmulatorEntry], name="games")

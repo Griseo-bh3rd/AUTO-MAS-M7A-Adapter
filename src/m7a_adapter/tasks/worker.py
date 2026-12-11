@@ -222,7 +222,7 @@ class M7AWorker(AutoProxyWorker):
 
         try:
             await asyncio.wait_for(self.expander.stop_event.wait(), timeout=seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
         return True
 

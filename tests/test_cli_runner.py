@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+
 from m7a_adapter.cli.errors import (
     EXIT_BUSY,
     EXIT_ELEVATION_FAILED,
@@ -16,6 +17,7 @@ from m7a_adapter.cli.errors import (
     EXIT_FIRST_RUN_REQUIRED,
     EXIT_STOPPED,
     EXIT_USAGE,
+    M7ACliError,
     exit_reason,
     is_retryable_exit,
 )
@@ -67,9 +69,9 @@ def test_workflow_target_never_passes_account() -> None:
 
 
 def test_target_validation_rejects_empty_selection() -> None:
-    with pytest.raises(Exception):
+    with pytest.raises(M7ACliError):
         RunTarget(kind="Workflow", workflow="  ").validate()
-    with pytest.raises(Exception):
+    with pytest.raises(M7ACliError):
         RunTarget(kind="Task", task="").validate()
 
 

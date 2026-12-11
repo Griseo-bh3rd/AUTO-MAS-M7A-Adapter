@@ -9,12 +9,9 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Callable
-from typing import TypeVar
-
-T = TypeVar("T")
 
 
-async def run_install_worker(
+async def run_install_worker[T](
     operation: Callable[[], T], *, cancel_event: threading.Event | None = None
 ) -> T:
     """安装和回滚一旦开始，取消也要等写入结束，才能释放目录锁。"""
