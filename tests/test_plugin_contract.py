@@ -11,6 +11,19 @@ from auto_mas_core import UiVisibility
 from m7a_adapter import PLUGIN
 
 
+def _package_dir() -> Path:
+    """按实际导入位置取包目录：源码模式为 src/，wheel 冒烟为安装目录。
+
+    发行物是否真的带上词表、图标与许可，只能按导入位置验证，
+    读 ``src/`` 会掩盖打包缺件。
+    """
+
+    import m7a_adapter
+
+    assert m7a_adapter.__file__ is not None
+    return Path(m7a_adapter.__file__).resolve().parent
+
+
 def test_declaration_is_single_account_without_game_binding() -> None:
     decl = PLUGIN.decl
     assert PLUGIN.script_type_key == "M7A"
@@ -35,7 +48,7 @@ def test_plugin_exports_entrypoint() -> None:
     assert m7a_adapter.PLUGIN is m7a_adapter.Plugin
     assert issubclass(PLUGIN, object)
     assert PLUGIN.__name__ == "Plugin"
-    # 发行合规要求包根显式导出协议主版本。
+    # 三期合规已移除协议号门禁（#2528），包根导出仅为兼容保留。
     assert str(m7a_adapter.PLUGIN_API_VERSION).split(".", 1)[0] == "6"
 
 
@@ -69,7 +82,7 @@ def test_readme_market_metadata_has_three_languages() -> None:
 
 @pytest.mark.parametrize("locale", ["zh-CN", "en-US", "ja-JP"])
 def test_i18n_key_sets_are_identical(locale: str) -> None:
-    directory = Path(__file__).resolve().parents[1] / "src/m7a_adapter/i18n"
+    directory = _package_dir() / "i18n"
     files = sorted(directory.glob("*.json"))
     assert [path.stem for path in files] == ["en-US", "ja-JP", "zh-CN"]
     reference = set(json.loads(files[2].read_text(encoding="utf-8")))
@@ -103,7 +116,7 @@ def test_i18n_generator_reproduces_committed_catalogs() -> None:
     """词表由 scripts/gen_i18n.py 生成；生成器漏键时这里立即失败。
 
     仓库把该脚本当作词表的唯一来源，手工补词条却不改生成器会在下次生成时
-    被静默覆盖，所以逐字节比对生成结果与已提交文件。
+    被静默覆盖，所以逐字节比对生成结果与实际出货的词表（源码或 wheel）。
     """
 
     import importlib.util
@@ -116,7 +129,7 @@ def test_i18n_generator_reproduces_committed_catalogs() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     for filename, index in (("zh-CN", 0), ("en-US", 1), ("ja-JP", 2)):
-        path = root / "src/m7a_adapter/i18n" / f"{filename}.json"
+        path = _package_dir() / "i18n" / f"{filename}.json"
         assert path.read_text(encoding="utf-8") == module.render(index), (
             f"{filename}.json 与 scripts/gen_i18n.py 不一致；请先更新生成器再重跑"
         )
@@ -132,9 +145,7 @@ def test_host_i18n_parser_accepts_every_catalog(locale: str) -> None:
 
     from app.core.i18n import PluginResourceManager
 
-    path = (
-        Path(__file__).resolve().parents[1] / "src/m7a_adapter/i18n" / f"{locale}.json"
-    )
+    path = _package_dir() / "i18n" / f"{locale}.json"
     tree = PluginResourceManager._parse_catalog(
         path.read_bytes(), filename=str(path), prefix="plugins.m7a_adapter"
     )
@@ -159,11 +170,7 @@ def test_every_ui_group_has_a_title_key() -> None:
     }
     M7AUserConfig.related_config = M7AConfig.related_config
     keys = set(
-        json.loads(
-            (
-                Path(__file__).resolve().parents[1] / "src/m7a_adapter/i18n/zh-CN.json"
-            ).read_text(encoding="utf-8")
-        )
+        json.loads((_package_dir() / "i18n/zh-CN.json").read_text(encoding="utf-8"))
     )
     host_titles = {"Info"}  # 宿主公共词表已提供 core.edit.basicInfo
     rendered = {
@@ -183,7 +190,7 @@ def test_every_ui_group_has_a_title_key() -> None:
 
 
 def test_icon_and_upstream_license_are_shipped() -> None:
-    package = Path(__file__).resolve().parents[1] / "src/m7a_adapter"
+    package = _package_dir()
     assert (package / "auto_mas_icon.png").is_file()
     assert (package / "py.typed").is_file()
     licenses = package / "licenses"

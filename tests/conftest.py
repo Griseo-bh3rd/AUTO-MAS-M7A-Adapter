@@ -21,5 +21,8 @@ importlib.import_module("tests.conftest")  # 先初始化宿主配置隔离
 from tests.conftest import isolated_app_paths as isolated_app_paths  # noqa: E402
 from tests.conftest import isolated_config_roots as isolated_config_roots  # noqa: E402
 
-sys.path.insert(0, str(plugin_root / "src"))
+# 默认让工作区源码优先；CI 冒烟设置 M7A_TEST_INSTALLED_WHEEL=1，
+# 改为导入已安装的 wheel，证明打包产物本身可运行。
+if os.environ.get("M7A_TEST_INSTALLED_WHEEL") != "1":
+    sys.path.insert(0, str(plugin_root / "src"))
 sys.path.insert(0, str(plugin_root / "tests"))
