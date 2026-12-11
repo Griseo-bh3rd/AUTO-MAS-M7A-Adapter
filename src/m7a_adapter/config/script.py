@@ -12,12 +12,14 @@ from auto_mas_core import (
     ScriptEntry,
     Trigger,
     UiVisibility,
+    Virtual,
     collection,
     encrypted,
     path_policy,
     trigger,
     trigger_field,
     ui,
+    virtual_field,
 )
 from auto_mas_core.host.models_config_shared import none_as
 from pydantic import Field
@@ -110,6 +112,18 @@ class M7AConfig(ScriptEntry):
     Action: ActionFields = Field(default_factory=ActionFields)
 
     users: ConfigCollection[M7AUserConfig] = collection(M7AUserConfig)  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    class Metadata(ScriptEntry.Info):
+        # 宿主运行时读 info.name；改为虚拟字段，始终跟随托管名称。
+        name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    @virtual_field("info.name")
+    def plugin_name(self) -> str:
+        """把托管名称提供给宿主运行时（任务名、日志与报告）。"""
+
+        return self.Info.Name
 
     # ── 声明式动作 ──────────────────────────────────────────────────
     # 触发器处理器必须挂在本配置条目上（宿主按条目类扫描注册）。
