@@ -1,0 +1,66 @@
+name: 检查 M7A 插件
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: AUTO-MAS-Project/AUTO-MAS
+          ref: dev
+          path: host
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.12.3"
+          python-version: "3.12"
+          cache-dependency-glob: host/uv.lock
+      - name: 安装宿主测试依赖
+        run: uv sync --directory host --locked --group dev
+      - name: 静态检查
+        run: |
+          ./host/.venv/Scripts/python.exe -m ruff check src tests scripts
+          ./host/.venv/Scripts/python.exe -m ruff format --check src tests scripts
+      - name: 运行离线回归
+        env:
+          AUTO_MAS_HOST_SOURCE: ${{ github.workspace }}/host
+        run: ./host/.venv/Scripts/python.exe -m pytest tests -q
+      - name: 构建并校验发行包
+        run: |
+          uv build --out-dir dist .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uvx twine check --strict dist/*
+      - name: 上传待合规检查的 wheel
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v4
+        with:
+          name: mas-plugin-wheels
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  mas-plugin-compliance:
+    name: MAS 插件合规检查
+    needs: check
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@793dc74b70c6f4cbe1f48af8c90f7b6086169100
+    with:
+      wheel_artifact_name: mas-plugin-wheels
+      # 固定到已验证的开发规则快照；发行门禁继续独立。
+      host_sha: 1892e6cc0e6c11607f0517e7bec0b655a830b26b
+      enforcement: shadow
+      release_mode: false

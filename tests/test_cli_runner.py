@@ -1,0 +1,436 @@
+"""命令行参数、输出转发、退出码与运行记录判定。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from m7a_adapter.cli.errors import (
+    EXIT_BUSY,
+    EXIT_ELEVATION_FAILED,
+    EXIT_FAILED,
+    EXIT_FIRST_RUN_REQUIRED,
+    EXIT_STOPPED,
+    EXIT_USAGE,
+    exit_reason,
+    is_retryable_exit,
+)
+from m7a_adapter.cli.process import (
+    RawProcessResult,
+    base_env,
+    decode_line,
+    run_raw,
+    strip_ansi,
+)
+from m7a_adapter.cli.runner import RunTarget, _judge, _last_record, run_target
+
+
+def _record(**overrides) -> dict:
+    payload = {
+        "run_id": "20261210-120000-abc123",
+        "status": "success",
+        "reason": None,
+        "error": None,
+        "exit_code": 0,
+        "task": "main",
+        "account": None,
+        "started_at": "2026-12-10T12:00:00+08:00",
+        "ended_at": "2026-12-10T12:10:00+08:00",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _raw(stdout: str = "", stderr: str = "", rc: int = 0, **kw) -> RawProcessResult:
+    return RawProcessResult(returncode=rc, stdout=stdout, stderr=stderr, **kw)
+
+
+def test_task_target_always_pins_non_interactive_and_after_finish() -> None:
+    args = RunTarget(kind="Task", task="routine", account="all").cli_args()
+    assert args[0] == "routine"
+    assert "--after-finish" in args and args[args.index("--after-finish") + 1] == "None"
+    assert "--non-interactive" in args
+    assert "--json" in args
+    assert args[args.index("--account") + 1] == "all"
+    # 绝不带 --force：同一安装不允许并发调度。
+    assert "--force" not in args
+
+
+def test_workflow_target_never_passes_account() -> None:
+    args = RunTarget(kind="Workflow", workflow="每日", account="all").cli_args()
+    assert args[:2] == ["--workflow-name", "每日"]
+    assert "--account" not in args  # 上游流程不支持按账号轮流
+
+
+def test_target_validation_rejects_empty_selection() -> None:
+    with pytest.raises(Exception):
+        RunTarget(kind="Workflow", workflow="  ").validate()
+    with pytest.raises(Exception):
+        RunTarget(kind="Task", task="").validate()
+
+
+def test_last_record_reads_final_json_line_only() -> None:
+    text = "\n".join(
+        [
+            "2026-12-10 INFO 开始运行",
+            '{"not": "a run record"}',
+            json.dumps(_record(), ensure_ascii=True),
+        ]
+    )
+    record = _last_record(text)
+    assert record is not None and record["run_id"].startswith("20261210")
+
+
+def test_judge_success_requires_zero_exit_and_success_status() -> None:
+    result = _judge(
+        _raw("x\n" + json.dumps(_record())), _record(), stop_requested=False
+    )
+    assert result.success is True
+    assert result.message == "执行完成"
+
+
+def test_judge_zero_exit_without_record_is_not_success() -> None:
+    result = _judge(_raw("日志但没有记录"), None, stop_requested=False)
+    assert result.success is False
+    assert "没有返回运行记录" in result.message
+
+
+def test_judge_zero_exit_with_non_success_status_is_not_success() -> None:
+    record = _record(status="blocked", reason="busy")
+    result = _judge(_raw(json.dumps(record)), record, stop_requested=False)
+    assert result.success is False
+    assert "blocked" in result.message
+
+
+@pytest.mark.parametrize(
+    ("rc", "expected"),
+    [
+        (EXIT_FAILED, "任务失败"),
+        (EXIT_BUSY, "已有任务在运行"),
+        (EXIT_FIRST_RUN_REQUIRED, "首次使用"),
+        (EXIT_ELEVATION_FAILED, "管理员权限"),
+        (EXIT_STOPPED, "停止"),
+    ],
+)
+def test_judge_nonzero_exit_never_succeeds(rc: int, expected: str) -> None:
+    result = _judge(_raw("", "错误", rc=rc), None, stop_requested=False)
+    assert result.success is False
+    assert expected in result.message
+
+
+def test_judge_prefers_record_error_text() -> None:
+    record = _record(status="failed", error="游戏未启动")
+    result = _judge(
+        _raw(json.dumps(record), rc=EXIT_FAILED), record, stop_requested=False
+    )
+    assert result.success is False
+    assert "游戏未启动" in result.message
+
+
+def test_judge_marks_user_stop_and_timeout_distinctly() -> None:
+    stopped = _judge(
+        _raw(
+            json.dumps(_record(status="stopped")), rc=EXIT_STOPPED, stop_requested=True
+        ),
+        _record(status="stopped"),
+        stop_requested=True,
+    )
+    assert stopped.stopped is True and stopped.success is False
+    timeout = _judge(_raw("", timed_out=True), None, stop_requested=False)
+    assert timeout.timed_out is True and "超时" in timeout.message
+    stop_unconfirmed = _judge(_raw("", timed_out=True), None, stop_requested=True)
+    assert "未在期限内确认退出" in stop_unconfirmed.message
+
+
+def test_retryable_exit_codes() -> None:
+    assert is_retryable_exit(EXIT_FAILED) is True
+    assert is_retryable_exit(EXIT_BUSY) is True
+    for code in (
+        EXIT_USAGE,
+        EXIT_FIRST_RUN_REQUIRED,
+        EXIT_ELEVATION_FAILED,
+        EXIT_STOPPED,
+    ):
+        assert is_retryable_exit(code) is False
+    assert "参数错误" in exit_reason(EXIT_USAGE)
+
+
+def test_decode_line_prefers_utf8_then_gbk() -> None:
+    text = "三月七运行完成"
+    assert decode_line(text.encode("utf-8")) == text
+    assert decode_line(text.encode("gbk")) == text
+
+
+def test_decode_line_strips_ansi_and_carriage_returns() -> None:
+    raw = "\x1b[32m成功\x1b[0m\r".encode()
+    assert decode_line(raw) == "成功"
+    assert strip_ansi("\x1b]0;标题\x07普通文本") == "普通文本"
+
+
+def test_base_env_pins_python_utf8_without_touching_march7th_vars(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("MARCH7TH_GUI_STARTED", "true")
+    env = base_env()
+    assert env["PYTHONUTF8"] == "1"
+    assert env["PYTHONIOENCODING"] == "utf-8"
+    # 不替用户改写三月七自己的环境变量，只继承。
+    assert env["MARCH7TH_GUI_STARTED"] == "true"
+
+
+@pytest.mark.asyncio
+async def test_run_raw_streams_lines_and_returns_exit_code(tmp_path: Path) -> None:
+    script = tmp_path / "fake.py"
+    script.write_text(
+        'print("开始")\nprint("完成", file=__import__("sys").stderr)\nraise SystemExit(0)\n',
+        encoding="utf-8",
+    )
+    lines: list[str] = []
+
+    def on_line(line: str) -> None:
+        lines.append(line)
+
+    result = await run_raw(
+        Path(sys.executable),
+        [str(script)],
+        cwd=tmp_path,
+        env=base_env(),
+        timeout=30,
+        on_line=on_line,
+    )
+    assert result.returncode == 0
+    assert result.timed_out is False
+    assert "开始" in "\n".join(lines)
+    assert "完成" in result.stderr
+
+
+@pytest.mark.asyncio
+async def test_run_raw_timeout_terminates_and_flags(tmp_path: Path) -> None:
+    script = tmp_path / "sleepy.py"
+    script.write_text(
+        "import time\nprint('start', flush=True)\ntime.sleep(30)\n", encoding="utf-8"
+    )
+    result = await run_raw(
+        Path(sys.executable),
+        [str(script)],
+        cwd=tmp_path,
+        env=base_env(),
+        timeout=1.0,
+    )
+    assert result.timed_out is True
+    assert result.returncode != 0
+
+
+@pytest.mark.asyncio
+async def test_run_target_reports_success_record(tmp_path: Path, monkeypatch) -> None:
+    root = tmp_path / "m7a"
+    root.mkdir()
+    (root / "m7a.exe").write_text("placeholder", encoding="utf-8")
+    record = _record()
+
+    async def fake_run_raw(executable, args, **kwargs):
+        assert args[0] == "main"
+        return _raw(json.dumps(record))
+
+    monkeypatch.setattr("m7a_adapter.cli.runner.run_raw", fake_run_raw)
+    result = await run_target(
+        root, RunTarget(kind="Task", task="main"), timeout_seconds=60
+    )
+    assert result.success is True
+    assert result.run_id == record["run_id"]
+
+
+@pytest.mark.asyncio
+async def test_run_target_requires_agent_cli(tmp_path: Path) -> None:
+    with pytest.raises(Exception) as error:
+        await run_target(
+            tmp_path, RunTarget(kind="Task", task="main"), timeout_seconds=5
+        )
+    assert "m7a.exe" in str(error.value)
+
+
+async def _short_lived_child(tmp_path: Path, *, seconds: float = 30) -> Path:
+    """一个真实子进程：读一小段 stdin 后睡住，用于验证停止/取消/超时。"""
+
+    script = tmp_path / "fake_m7a.py"
+    script.write_text(
+        "import sys, time\n"
+        "print('任务开始', flush=True)\n"
+        f"time.sleep({seconds})\n"
+        "print('任务结束', flush=True)\n",
+        encoding="utf-8",
+    )
+    return script
+
+
+@pytest.mark.asyncio
+async def test_run_raw_stop_event_requests_stop_then_kills_on_deadline(
+    tmp_path: Path,
+) -> None:
+    """停止事件必须触发一次上游停止请求；上游不退出则在宽限后按树终止。"""
+
+    script = await _short_lived_child(tmp_path)
+    stop_event = asyncio.Event()
+    stop_calls: list[int] = []
+
+    async def noop_stop() -> None:
+        stop_calls.append(1)
+
+    stop_event.set()
+
+    result = await run_raw(
+        Path(sys.executable),
+        [str(script)],
+        cwd=tmp_path,
+        env=base_env(),
+        timeout=60,
+        stop_event=stop_event,
+        on_stop_requested=noop_stop,
+        stop_grace=1.0,
+    )
+    assert stop_calls == [1]
+    assert result.stop_requested is True
+    assert result.timed_out is True
+    assert result.returncode != 0
+
+
+@pytest.mark.asyncio
+async def test_run_raw_cancellation_stops_child_and_propagates(tmp_path: Path) -> None:
+    """宿主取消（停止任务/停用插件）必须终止子进程，而不是留下孤儿。"""
+
+    script = await _short_lived_child(tmp_path, seconds=60)
+    requested: list[int] = []
+
+    async def on_stop() -> None:
+        requested.append(1)
+
+    task = asyncio.create_task(
+        run_raw(
+            Path(sys.executable),
+            [str(script)],
+            cwd=tmp_path,
+            env=base_env(),
+            timeout=120,
+            on_stop_requested=on_stop,
+            cancel_stop_budget=2.0,
+        )
+    )
+    await asyncio.sleep(1.5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert requested == [1]
+
+
+@pytest.mark.asyncio
+async def test_run_target_stop_reports_cancelled_after_verified_exit(
+    tmp_path: Path, monkeypatch
+) -> None:
+    root = tmp_path / "m7a"
+    root.mkdir()
+    (root / "m7a.exe").write_text("placeholder", encoding="utf-8")
+
+    async def fake_run_raw(executable, args, **kwargs):
+        # 直接返回「已请求停止且上游已退出」，不假装调用回调。
+        return _raw(
+            json.dumps(_record(status="stopped")),
+            rc=EXIT_STOPPED,
+            stop_requested=True,
+        )
+
+    async def not_running(_root):
+        return ""
+
+    monkeypatch.setattr("m7a_adapter.cli.runner._upstream_run_id", not_running)
+    monkeypatch.setattr("m7a_adapter.cli.runner.run_raw", fake_run_raw)
+    result = await run_target(
+        root,
+        RunTarget(kind="Task", task="routine"),
+        timeout_seconds=60,
+        stop_event=asyncio.Event(),
+    )
+    assert result.stopped is True
+    assert result.success is False
+    assert "已停止" in result.message
+
+
+@pytest.mark.asyncio
+async def test_stop_requested_but_upstream_still_running_is_not_success(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """入口进程退出但上游任务仍在跑时，必须如实报告失败，不能谎称已停止。"""
+
+    root = tmp_path / "m7a"
+    root.mkdir()
+    (root / "m7a.exe").write_text("placeholder", encoding="utf-8")
+
+    async def fake_run_raw(executable, args, **kwargs):
+        return _raw("", rc=0, stop_requested=True, timed_out=True)
+
+    async def still_running(_root):
+        return "20261210-120000-abcd"
+
+    monkeypatch.setattr("m7a_adapter.cli.runner.run_raw", fake_run_raw)
+    monkeypatch.setattr("m7a_adapter.cli.runner._upstream_run_id", still_running)
+    result = await run_target(
+        root,
+        RunTarget(kind="Task", task="main"),
+        timeout_seconds=60,
+        stop_event=asyncio.Event(),
+    )
+    assert result.success is False
+    assert result.stopped is False
+    assert "仍在运行" in result.message
+
+
+@pytest.mark.asyncio
+async def test_run_raw_timeout_asks_upstream_to_stop_before_kill(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "slow.py"
+    script.write_text(
+        "import time\nprint('go', flush=True)\ntime.sleep(30)\n", encoding="utf-8"
+    )
+    stop_calls: list[int] = []
+
+    async def on_stop() -> None:
+        stop_calls.append(1)
+
+    result = await run_raw(
+        Path(sys.executable),
+        [str(script)],
+        cwd=tmp_path,
+        env=base_env(),
+        timeout=1.0,
+        on_stop_requested=on_stop,
+        stop_grace=1.0,
+    )
+    assert result.timed_out is True
+    assert stop_calls == [1]  # 超时也先请上游自己收尾，再按进程树终止
+
+
+@pytest.mark.asyncio
+async def test_run_raw_callback_error_terminates_child(tmp_path: Path) -> None:
+    """输出回调抛错时也要终止子进程，不能让它继续在后台运行。"""
+
+    script = await _short_lived_child(tmp_path, seconds=60)
+
+    def boom(_line: str) -> None:
+        raise RuntimeError("回调失败")
+
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="回调失败"):
+        await run_raw(
+            Path(sys.executable),
+            [str(script)],
+            cwd=tmp_path,
+            env=base_env(),
+            timeout=30,
+            on_line=boom,
+        )
+    # 回调异常必须立即冒出来并终止子进程，不能等到 30 秒超时。
+    assert time.monotonic() - started < 10

@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "pages": {
+    "script": {
+      "web": {
+        "entry": "script.js",
+        "panelApi": 2,
+        "styles": ["panel.css"]
+      }
+    },
+    "user": {
+      "web": {
+        "entry": "user.js",
+        "panelApi": 2,
+        "styles": ["panel.css"]
+      }
+    }
+  },
+  "bindings": [
+    { "surface": "script", "scriptType": "M7A", "page": "script" },
+    { "surface": "user", "scriptType": "M7A", "page": "user" }
+  ]
+}

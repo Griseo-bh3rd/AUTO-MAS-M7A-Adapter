@@ -1,0 +1,14 @@
+hsr_m7a/auto_mas_icon.png
+
+Source: moesnow/March7thAssistant, v2026.11.30
+https://github.com/moesnow/March7thAssistant/blob/acf4d34de8bb88e5204d14491868ead9e7ab51d1/assets/logo/March7th.ico
+
+AUTO-MAS distributes the original 256 x 256 PNG frame from the default
+launcher icon. March7thAssistant ships the GNU General Public License,
+version 3. The upstream license is included in March7thAssistant-GPL-3.0.txt.
+
+Rights in the depicted character and underlying artwork remain with their
+respective rights holders. Upstream artwork notes:
+https://github.com/moesnow/March7thAssistant/blob/acf4d34de8bb88e5204d14491868ead9e7ab51d1/assets/logo/README.md
+
+The AUTO-MAS engine code is licensed under AGPL-3.0-or-later (see LICENSE).

@@ -1,0 +1,74 @@
+/* 三月七专项页面布局；所有规则限定在插件挂载根内，不污染主文档。 */
+@scope (.mas-plugin-root[data-plugin-id='m7a_adapter']) {
+  /* 与宿主编辑壳和其它专项一致：铺满内容区，不在页面根限制宽度。 */
+  .m7a-page,
+  .m7a-user-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .m7a-grid {
+    display: grid;
+    gap: 0 24px;
+    align-items: start;
+  }
+
+  /* 托管名 + 安装目录同排；窄屏回落单列。 */
+  .m7a-grid--name-path {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+
+  /* 已安装版本 + 检查/更新按钮同排，按钮靠右。 */
+  .m7a-grid--version {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .m7a-grid--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 运行设置三项同一行。 */
+  .m7a-grid--three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .m7a-grid--target {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .m7a-field {
+    min-width: 0;
+  }
+
+  .m7a-select,
+  .m7a-number {
+    width: 100%;
+  }
+
+  .m7a-inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .m7a-inline--update {
+    padding-bottom: 24px;
+  }
+
+  @container (max-width: 720px) {
+    .m7a-grid--name-path,
+    .m7a-grid--two,
+    .m7a-grid--three,
+    .m7a-grid--target {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .m7a-grid--version {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
