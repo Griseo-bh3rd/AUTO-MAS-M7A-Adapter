@@ -114,11 +114,12 @@ def test_action_triggers_are_bound_on_the_entry_class() -> None:
     """宿主按配置条目类扫描触发器；挂在插件类上不会被发现。"""
 
     specs = M7AConfig._cfg_trigger_specs
-    assert set(specs) == {
+    # 宿主基类会带原生配置动作（action.*）；这里只校验本插件的三个触发器。
+    assert {
         ("Action", "Discover"),
         ("Action", "CheckUpdate"),
         ("Action", "Update"),
-    }
+    } <= set(specs)
     assert all(hasattr(M7AConfig, handler) for handler in specs.values())
     config = M7AConfig.model_validate({})
     components = {

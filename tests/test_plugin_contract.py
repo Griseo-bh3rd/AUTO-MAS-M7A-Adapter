@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from auto_mas_core import UiVisibility
 from m7a_adapter import PLUGIN
 
 
@@ -17,8 +18,13 @@ def test_declaration_is_single_account_without_game_binding() -> None:
     assert decl.script_type.__name__ == "M7AConfig"
     assert decl.user_type.__name__ == "M7AUserConfig"
     assert decl.plan_type is None
-    assert decl.supports_game_binding is False
-    assert decl.supports_account_game_override is False
+    # 新契约：不绑定游戏由配置 UI 显隐声明，宿主据此隐藏入口并跳过设备申请。
+    assert (
+        PLUGIN.decl.script_type()._ui_visibility("game", "game_id") == UiVisibility.HIDE
+    )
+    assert (
+        PLUGIN.decl.user_type()._ui_visibility("game", "game_id") == UiVisibility.HIDE
+    )
     # 只声明自动代理；配置/查看模式的 GUI 由三月七自己提供。
     assert [mode.value for mode in decl.supported_modes] == ["AutoProxy"]
 

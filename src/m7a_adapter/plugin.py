@@ -24,9 +24,6 @@ class Plugin(ScriptAdapterPlugin):
         plan_type=None,
         expander_class=M7AExpander,
         supported_modes=(TaskMode.AUTO_PROXY,),
-        # 游戏由三月七自己启动；MAS 不绑定、不切换、不校验游戏路径。
-        supports_game_binding=False,
-        supports_account_game_override=False,
         first_account_mode="direct",
     )
 

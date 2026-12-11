@@ -171,6 +171,12 @@ class M7AUserConfig(UserEntry):
             tags.append(_tag(f"{kind}：{target}", "blue"))
         return tags
 
+    @ui_visibility("game.game_id")
+    def _game_visibility(self) -> UiVisibility:
+        """游戏由三月七自己启动；MAS 不为账号绑定或覆写游戏目标。"""
+
+        return UiVisibility.HIDE
+
     @ui_visibility("Info.Task")
     def _task_visible(self) -> UiVisibility:
         return (

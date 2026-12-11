@@ -19,6 +19,7 @@ from auto_mas_core import (
     trigger,
     trigger_field,
     ui,
+    ui_visibility,
     virtual_field,
 )
 from auto_mas_core.host.models_config_shared import none_as
@@ -118,6 +119,12 @@ class M7AConfig(ScriptEntry):
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
     info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    @ui_visibility("game.game_id")
+    def _game_visibility(self) -> UiVisibility:
+        """游戏由三月七自己启动；MAS 不绑定、不切换、不校验游戏路径。"""
+
+        return UiVisibility.HIDE
 
     @virtual_field("info.name")
     def plugin_name(self) -> str:
