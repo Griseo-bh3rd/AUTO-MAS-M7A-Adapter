@@ -329,6 +329,80 @@ async def test_run_raw_cancellation_stops_child_and_propagates(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
+async def test_run_raw_cancel_waits_for_graceful_exit_after_stop_ack(
+    tmp_path: Path,
+) -> None:
+    """停止回执只表示收到指令：进程须在宽限内自行退出，不能被立刻强杀。"""
+
+    script = tmp_path / "graceful_child.py"
+    stop_marker = tmp_path / "stop.marker"
+    exit_marker = tmp_path / "exit.marker"
+    script.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "stop = Path(sys.argv[1]); done = Path(sys.argv[2])\n"
+        "while not stop.exists():\n"
+        "    time.sleep(0.05)\n"
+        "time.sleep(0.5)  # 模拟上游收到停止后还要收尾\n"
+        "done.write_text('ok', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    async def on_stop() -> None:
+        # 立刻回执（与上游 --control stop 拿到 ACK 即返回一致）。
+        stop_marker.write_text("stop", encoding="utf-8")
+
+    task = asyncio.create_task(
+        run_raw(
+            Path(sys.executable),
+            [str(script), str(stop_marker), str(exit_marker)],
+            cwd=tmp_path,
+            env=base_env(),
+            timeout=120,
+            on_stop_requested=on_stop,
+            cancel_stop_budget=8.0,
+        )
+    )
+    await asyncio.sleep(1.0)  # 子进程已启动并进入轮询
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    # 宽限内自己退出并写完标记；说明没有被一到回执就终止进程树。
+    assert exit_marker.read_text(encoding="utf-8") == "ok"
+
+
+@pytest.mark.asyncio
+async def test_run_target_forwards_same_grace_to_cancel_cleanup(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """宿主取消的宽限必须与普通停止一致，否则收尾会提前杀进程树。"""
+
+    from m7a_adapter.cli import runner
+
+    root = tmp_path / "m7a"
+    root.mkdir()
+    (root / "m7a.exe").write_text("placeholder", encoding="utf-8")
+    captured: dict = {}
+
+    async def fake_run_raw(executable, args, **kwargs):
+        captured.update(kwargs)
+        return _raw(json.dumps(_record(status="success")), rc=0)
+
+    async def not_running(_root):
+        return ""
+
+    monkeypatch.setattr(runner, "_upstream_run_id", not_running)
+    monkeypatch.setattr(runner, "run_raw", fake_run_raw)
+    result = await run_target(
+        root, RunTarget(kind="Task", task="routine"), timeout_seconds=60
+    )
+
+    assert result.success is True
+    assert captured["stop_grace"] == runner.STOP_GRACE_SECONDS
+    assert captured["cancel_stop_budget"] == runner.STOP_GRACE_SECONDS
+
+
+@pytest.mark.asyncio
 async def test_run_target_stop_reports_cancelled_after_verified_exit(
     tmp_path: Path, monkeypatch
 ) -> None:

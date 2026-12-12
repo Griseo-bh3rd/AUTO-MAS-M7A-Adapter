@@ -130,11 +130,18 @@ async def _upstream_run_id(root: Path) -> str:
     return str(active.get("run_id") or "")
 
 
-async def request_stop(root: Path) -> bool:
+async def request_stop(
+    root: Path, *, on_run_id: Callable[[str], None] | None = None
+) -> bool:
     """向上游发送停止指令；返回是否已发出。
 
     提权运行的任务会先启动管理员进程再进入 active 状态，刚启动就收到停止时
     可能还没有运行编号，因此短暂重试几次。
+
+    ``on_run_id`` 收到锁持有者的运行编号。它就是本次 ``m7a.exe`` 的根运行，
+    「全部账号轮流」的父任务也在这个编号上；取消后结算只能按它匹配记录，
+    因为 ``--status`` 的 ``recent_runs`` 摘要不带 ``parent_run_id``，无法事后
+    区分根记录和子账号记录。
     """
 
     run_id = ""
@@ -147,6 +154,8 @@ async def request_stop(root: Path) -> bool:
     if not run_id:
         logger.warning("三月七没有报告正在运行的任务，无法发送停止指令")
         return False
+    if on_run_id is not None:
+        on_run_id(run_id)
     result = await run_raw(
         agent_cli(root),
         ["--control", run_id, "stop"],
@@ -250,8 +259,16 @@ async def run_target(
     timeout_seconds: float,
     on_line: Callable[[str], Awaitable[None] | None] | None = None,
     stop_event: asyncio.Event | None = None,
+    on_run_id: Callable[[str], None] | None = None,
 ) -> RunResult:
-    """运行一次目标；调用方负责安装目录校验与总时限。"""
+    """运行一次目标；调用方负责安装目录校验与总时限。
+
+    ``stop_event`` 仅保留给测试与兼容调用；生产路径的停止走宿主取消，
+    由 ``run_raw`` 的取消清理请上游收尾并回收进程树。
+
+    ``on_run_id`` 在发出停止指令时收到本次运行的根编号；取消打断了本次调用
+    时，调用方要用它匹配上游运行记录，不能按时间猜。
+    """
 
     root = Path(root)
     target.validate()
@@ -273,8 +290,11 @@ async def run_target(
         on_line=on_line,
         stop_event=stop_event,
         # 停止与超时都先请上游自己收尾：杀入口进程停不掉它拉起的管理员进程。
-        on_stop_requested=lambda: request_stop(root),
+        on_stop_requested=lambda: request_stop(root, on_run_id=on_run_id),
         stop_grace=STOP_GRACE_SECONDS,
+        # 用户停止走宿主取消，不会经过 stop_event 分支；取消清理的宽限必须
+        # 与普通停止一致，不能退回到 25 秒默认值就杀进程。
+        cancel_stop_budget=STOP_GRACE_SECONDS,
     )
     record = _last_record(raw.stdout)
     result = _judge(raw, record, stop_requested=raw.stop_requested)
